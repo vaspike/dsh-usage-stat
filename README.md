@@ -68,3 +68,9 @@ node tests/usage-stat.test.mjs   # fold, ledger, waterfall, client helpers
 ## License
 
 MIT
+
+## Friendly links
+
+- [V2EX](https://v2ex.com/)
+- [Linux.do](https://linux.do/)
+- [NodeSeek](https://www.nodeseek.com/)
