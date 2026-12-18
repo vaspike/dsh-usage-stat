@@ -54,6 +54,42 @@ const msg = (turn, step, u, stream) => ev(0, 'assistant/message', {
   console.log('1b. stream timing edges OK')
 }
 
+// 1c. Billed-usage recovery: an aggregating adapter trails the billed chunk
+// with a context-occupancy sample; the settled usage is that last sample.
+{
+  const billed = { inputTokens: 2000, outputTokens: 300, cacheReadTokens: 8000, cacheWriteTokens: 0, reasoningTokens: 120, totalTokens: 10300 }
+  const occupancy = { inputTokens: 9500, outputTokens: 300 }
+  const dualStream = [
+    { type: 'chunk', time: T0 + 100, chunk: { type: 'usage', usage: billed } },
+    { type: 'chunk', time: T0 + 110, chunk: { type: 'usage', usage: occupancy } },
+  ]
+  const state = newFoldState()
+  const c = foldEvent(state, msg(1, 1, occupancy, dualStream))
+  assert.equal(c.d.input, 2000)
+  assert.equal(c.d.cacheRead, 8000)
+  assert.equal(c.d.output, 300)
+  assert.equal(c.d.reasoning, 120)
+
+  // Single-chunk adapter without totalTokens: settled usage stays authoritative.
+  const noTotal = { inputTokens: 100, outputTokens: 50, cacheReadTokens: 900 }
+  const single = [{ type: 'chunk', time: T0 + 100, chunk: { type: 'usage', usage: noTotal } }]
+  const c2 = foldEvent(newFoldState(), msg(1, 1, noTotal, single))
+  assert.equal(c2.d.input, 100)
+  assert.equal(c2.d.cacheRead, 900)
+
+  // Settled usage carrying totalTokens wins even over a different stream chunk.
+  const withTotal = { ...noTotal, totalTokens: 1050 }
+  const c3 = foldEvent(newFoldState(), msg(1, 1, withTotal, dualStream))
+  assert.equal(c3.d.input, 100)
+
+  // No stream and no usage chunks: fall back to the settled usage unchanged.
+  const c4 = foldEvent(newFoldState(), msg(1, 1, occupancy, undefined))
+  assert.equal(c4.d.input, 9500)
+  const c5 = foldEvent(newFoldState(), msg(1, 1, occupancy, [{ type: 'text-chunks', time0: T0, index: 0, dt: [], texts: ['x'] }]))
+  assert.equal(c5.d.input, 9500)
+  console.log('1c. billed-usage recovery OK')
+}
+
 // 2. Retry attribution uses the scheduled provider + last route model.
 {
   const state = newFoldState()
@@ -110,6 +146,16 @@ const msg = (turn, step, u, stream) => ev(0, 'assistant/message', {
     const loaded2 = await loadLedger(file, () => {})
     assert.equal(loaded2.histSeq.get('s1'), 3)
     assert.equal(loaded2.lastSeq.get('s1'), 3)
+    // A repeated (sessionId, seq) line applies once: overlapping backfill and
+    // live writes must not double-count.
+    await writer.append({ sessionId: 's1', seq: 2, day: '2026-11-17', provider: 'qwen', model: 'm', d: { input: 100, requests: 1 } })
+    await writer.flush()
+    const totals3 = {}
+    const loaded3 = await loadLedger(file, line => {
+      for (const [k, v] of Object.entries(line.d)) totals3[k] = (totals3[k] ?? 0) + v
+    })
+    assert.deepEqual(totals3, { input: 100, requests: 2, steps: 1 })
+    assert.equal(loaded3.duplicates, 1)
     const missing = await loadLedger(path.join(dir, 'absent.jsonl'), () => {})
     assert.equal(missing.lastSeq.size, 0)
     console.log('5. ledger roundtrip OK')

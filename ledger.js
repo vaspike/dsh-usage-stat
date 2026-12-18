@@ -19,19 +19,24 @@ export function defaultLedgerFile() {
 /**
  * Replay persisted ledger lines into the fold.
  * @param file - absolute ledger path; a missing file is an empty ledger.
- * @param applyLine - receives each valid line's {sessionId, seq, day, provider, model, d}.
+ * @param applyLine - receives each valid line's {sessionId, seq, day, provider, model, d};
+ *   a repeated (sessionId, seq) key is applied once, so an overlapping history
+ *   backfill and live write cannot double-count.
  * @returns per-session highest applied seq, the history-channel watermark
- *   (from explicit `hist` marker lines only), and the unreadable-line count.
+ *   (from explicit `hist` marker lines only), the unreadable-line count, and
+ *   the duplicate-line count.
  */
 export async function loadLedger(file, applyLine) {
   const lastSeq = new Map()
   const histSeq = new Map()
+  const seen = new Set()
   let skipped = 0
+  let duplicates = 0
   let text
   try {
     text = await readFile(file, 'utf8')
   } catch (error) {
-    if (error.code === 'ENOENT') return { lastSeq, histSeq, skipped }
+    if (error.code === 'ENOENT') return { lastSeq, histSeq, skipped, duplicates }
     throw error
   }
   for (const line of text.split('\n')) {
@@ -58,11 +63,17 @@ export async function loadLedger(file, applyLine) {
       if (parsed.seq > prev) histSeq.set(parsed.sessionId, parsed.seq)
       continue
     }
+    const key = parsed.sessionId + '\u0000' + parsed.seq
+    if (seen.has(key)) {
+      duplicates += 1
+      continue
+    }
+    seen.add(key)
     applyLine(parsed)
     const prev = lastSeq.get(parsed.sessionId) ?? -1
     if (parsed.seq > prev) lastSeq.set(parsed.sessionId, parsed.seq)
   }
-  return { lastSeq, histSeq, skipped }
+  return { lastSeq, histSeq, skipped, duplicates }
 }
 
 /**

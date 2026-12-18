@@ -82,6 +82,30 @@ function streamFirstTokenTime(stream) {
 }
 
 /**
+ * Provider-billed usage of one assistant settlement. An adapter that folds
+ * several internal model calls into one DSH step may trail the billed usage
+ * chunk with a context-occupancy sample; the assembler keeps the last chunk,
+ * so `data.usage` then carries that estimate while the billed sample survives
+ * as a raw stream record. Recover the first stream usage chunk carrying
+ * `totalTokens` only when the settled usage lacks it: single-chunk adapters
+ * settle exactly their one chunk, so they never take this path.
+ */
+function billedUsage(data) {
+  const settled = data.usage
+  if (settled !== undefined && settled !== null && settled.totalTokens !== undefined) return settled
+  if (Array.isArray(data.stream)) {
+    for (const rec of data.stream) {
+      if (rec.type === 'chunk' && rec.chunk.type === 'usage'
+        && rec.chunk.usage !== undefined && rec.chunk.usage !== null
+        && rec.chunk.usage.totalTokens !== undefined) {
+        return rec.chunk.usage
+      }
+    }
+  }
+  return settled
+}
+
+/**
  * Fold one event into per-session state; return its ledger contribution or
  * null for events that only advance boundaries. Pure with respect to the
  * ledger: the caller applies and persists the returned delta. Exported for tests.
@@ -101,7 +125,8 @@ export function foldEvent(state, event) {
       if (source.kind !== 'model') return null
       const route = { provider: source.provider, model: source.model }
       state.lastRoute = route
-      const d = usageDeltas(data.usage)
+      const usage = billedUsage(data)
+      const d = usageDeltas(usage)
       const open = state.openStep
       if (open !== null && open.turn === data.turn && open.step === data.step && !open.messageSeen) {
         open.messageSeen = true
@@ -110,7 +135,7 @@ export function foldEvent(state, event) {
         if (firstToken !== null) {
           d.ttftMs = Math.max(0, firstToken - open.startTime)
           d.ttftSteps = 1
-          if (data.usage !== undefined && data.usage !== null) {
+          if (usage !== undefined && usage !== null) {
             d.decodeMs = Math.max(0, event.time - firstToken)
           }
         }
@@ -211,6 +236,7 @@ export async function apply(ctx, config) {
     })
     for (const [id, seq] of loaded.histSeq) histSeq.set(id, seq)
     if (loaded.skipped > 0) ctx.logger?.warn?.(`usage-stat: ignored ${loaded.skipped} unreadable ledger line(s)`)
+    if (loaded.duplicates > 0) ctx.logger?.warn?.(`usage-stat: ignored ${loaded.duplicates} duplicate ledger line(s)`)
   } catch (error) {
     ctx.logger?.warn?.(`usage-stat: ledger unreadable, starting empty: ${error.message}`)
   }
