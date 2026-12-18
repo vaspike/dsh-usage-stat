@@ -185,6 +185,16 @@ console.log('ALL FOLD/LEDGER TESTS PASSED')
   assert.equal(agg.list.length, 1)
   assert.equal(agg.total.requests, 3)
   assert.equal(agg.total.tps, 50) // 150 output / 3s
+  // Compact tiers: K at 1e4, M at ~1e6, B at ~1e9; .95 thresholds promote
+  // before a tier would round up to "1000.0" of the smaller unit.
+  assert.equal(mod.pure.fmt(9999), '9,999')
+  assert.equal(mod.pure.fmt(10000), '10.0K')
+  assert.equal(mod.pure.fmt(999949), '999.9K')
+  assert.equal(mod.pure.fmt(999950), '1.0M')
+  assert.equal(mod.pure.fmt(296862880), '296.9M')
+  assert.equal(mod.pure.fmt(999949999), '999.9M')
+  assert.equal(mod.pure.fmt(999950000), '1.00B')
+  assert.equal(mod.pure.fmt(1234567890), '1.23B')
   assert.equal(agg.total.cacheRate, '85.0') // 1700/2000
   const w = dayWeights(recs, [isoDate(0), isoDate(1)])
   assert.equal(w.get(isoDate(0)), 1050)

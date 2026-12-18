@@ -179,7 +179,10 @@ window.__ModuleLoader__.load({
     }
     const isoDate = daysAgo => isoOf(Date.now() - daysAgo * DAY_MS)
     const daysAgoOf = iso => Math.round((new Date(isoOf(Date.now())) - new Date(iso)) / DAY_MS)
-    const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : Math.round(n).toLocaleString('en-US')
+    // Compact token counts: B carries two decimals because one would drop
+    // 100M of precision; the .95 thresholds promote before a tier rounds up
+    // to "1000.0" of the smaller unit.
+    const fmt = n => n >= 999.95e6 ? (n / 1e9).toFixed(2) + 'B' : n >= 999.95e3 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : Math.round(n).toLocaleString('en-US')
     const pct = (a, b) => b > 0 ? (100 * a / b).toFixed(1) : '0.0'
     const dateLabel = iso => { const [, m, d] = iso.split('-'); return Number(m) + '/' + Number(d) }
 
@@ -383,7 +386,7 @@ window.__ModuleLoader__.load({
         cells.push(h('span', {
           key: iso,
           className: 'tks-cell l' + level(w) + (activeSet.has(iso) ? '' : ' out'),
-          title: dateLabel(iso) + ' · ' + Math.round(w).toLocaleString('en-US') + ' tokens',
+          title: dateLabel(iso) + ' · ' + fmt(w) + ' tokens',
           onClick: () => onPickDay(iso),
         }))
       }
@@ -644,7 +647,7 @@ window.__ModuleLoader__.load({
                 h('span', null, t('colTps'), ' ', h('b', null, r.tps ? r.tps.toFixed(1) : '—')),
               ),
             ),
-            h('div', { className: 'tks-bar', title: t('legendUncached') + ' ' + r.input.toLocaleString() + ' · ' + t('legendCacheRead') + ' ' + r.cacheRead.toLocaleString() + ' · ' + t('legendCacheWrite') + ' ' + r.cacheWrite.toLocaleString() },
+            h('div', { className: 'tks-bar', title: t('legendUncached') + ' ' + fmt(r.input) + ' · ' + t('legendCacheRead') + ' ' + fmt(r.cacheRead) + ' · ' + t('legendCacheWrite') + ' ' + fmt(r.cacheWrite) },
               h('i', { style: { width: w(r.input), background: 'var(--dsw-alias-state-business-primary)' } }),
               h('i', { style: { width: w(r.cacheRead), background: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, var(--dsw-alias-bg-layer-1))' } }),
               h('i', { style: { width: w(r.cacheWrite), background: 'var(--dsw-alias-state-done-primary)' } }),
